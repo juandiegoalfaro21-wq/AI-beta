@@ -1,0 +1,6 @@
+{
+  "name": "AuraMind Nexus",
+  "description": "Asistente de inteligencia artificial Liquid Glass optimizado para tablet Lenovo con voz neuronal realista en español, avatar interactivo, pantalla dividida con probador HTML en vivo y exportación APK/GitHub.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,13 @@
+{
+  "appId": "com.auramind.nexus",
+  "appName": "AuraMind Nexus",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#080D18",
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  }
+}

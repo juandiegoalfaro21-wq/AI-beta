@@ -1,0 +1,210 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: "Outfit", system-ui, sans-serif;
+    --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+    --canvas-bg: #eef2f7;
+    --canvas-overlay: rgba(244, 247, 252, 0.56);
+    --glass-bg: rgba(255, 255, 255, 0.62);
+    --glass-bg-elevated: rgba(255, 255, 255, 0.78);
+    --glass-bg-subtle: rgba(241, 245, 251, 0.52);
+    --glass-border: rgba(255, 255, 255, 0.72);
+    --glass-hairline: rgba(15, 23, 42, 0.08);
+    --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 -1px 0 rgba(15, 23, 42, 0.04);
+    --glass-shadow: 0 16px 48px -18px rgba(15, 23, 42, 0.16), 0 4px 16px -6px rgba(15, 23, 42, 0.08);
+
+    --text-primary: #0f172a;
+    --text-secondary: #334155;
+    --text-muted: #64748b;
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --accent-soft: rgba(37, 99, 235, 0.12);
+    --accent-text: #1d4ed8;
+  }
+
+  .dark {
+    --canvas-bg: #080d18;
+    --canvas-overlay: rgba(8, 13, 24, 0.54);
+    --glass-bg: rgba(15, 23, 42, 0.54);
+    --glass-bg-elevated: rgba(17, 27, 48, 0.72);
+    --glass-bg-subtle: rgba(30, 41, 59, 0.42);
+    --glass-border: rgba(255, 255, 255, 0.13);
+    --glass-hairline: rgba(255, 255, 255, 0.08);
+    --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+    --glass-shadow: 0 22px 58px -20px rgba(0, 0, 0, 0.65), 0 6px 20px -8px rgba(0, 0, 0, 0.4);
+
+    --text-primary: #f1f5f9;
+    --text-secondary: #cbd5e1;
+    --text-muted: #94a3b8;
+    --accent: #3b82f6;
+    --accent-hover: #60a5fa;
+    --accent-soft: rgba(59, 130, 246, 0.18);
+    --accent-text: #93c5fd;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: var(--font-sans);
+    background-color: var(--canvas-bg);
+    color: var(--text-primary);
+    overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.liquid-glass {
+  background: var(--glass-bg);
+  backdrop-filter: blur(28px) saturate(165%);
+  -webkit-backdrop-filter: blur(28px) saturate(165%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+}
+
+.liquid-glass-elevated {
+  background: var(--glass-bg-elevated);
+  backdrop-filter: blur(36px) saturate(180%);
+  -webkit-backdrop-filter: blur(36px) saturate(180%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+}
+
+.liquid-glass-subtle {
+  background: var(--glass-bg-subtle);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border: 1px solid var(--glass-hairline);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom discreet scrollbars for tablet touch & stylus */
+.nexus-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.32) transparent;
+}
+.nexus-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.nexus-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.nexus-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.32);
+  border-radius: 9999px;
+}
+
+/* 60fps compositor-only keyframes */
+@keyframes nexus-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes nexus-spin-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes nexus-breathe {
+  0%,
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.018) translate3d(0, -1.5px, 0);
+  }
+}
+
+@keyframes nexus-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes nexus-shimmer-bar {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+.animate-nexus-spin {
+  animation: nexus-spin-slow 16s linear infinite;
+}
+
+.animate-nexus-spin-fast {
+  animation: nexus-spin-slow 3.6s linear infinite;
+}
+
+.animate-nexus-spin-reverse {
+  animation: nexus-spin-reverse 22s linear infinite;
+}
+
+.animate-nexus-breathe {
+  animation: nexus-breathe 5.2s ease-in-out infinite;
+}
+
+.animate-nexus-fade-up {
+  animation: nexus-fade-up 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-nexus-shimmer {
+  animation: nexus-shimmer-bar 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-nexus-spin,
+  .animate-nexus-spin-fast,
+  .animate-nexus-spin-reverse,
+  .animate-nexus-breathe,
+  .animate-nexus-shimmer {
+    animation: none;
+  }
+}
+
+/* Safe-area utility for Android tablets & PWAs */
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
