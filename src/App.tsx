@@ -795,6 +795,7 @@ export default function App() {
         isOpen={installModalOpen}
         isInstallable={isInstallable}
         isInstalled={isInstalled}
+        hasServerGitHubToken={hasServerGitHubToken}
         onClose={() => setInstallModalOpen(false)}
         onNativeInstall={install}
         onOpenApkTab={() => {

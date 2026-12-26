@@ -609,6 +609,169 @@ app.post('/api/github/publish', async (req: Request, res: Response) => {
   }
 });
 
+// Direct APK binary upload to GitHub Releases (Lanzamientos) — works with APKs from PWABuilder, Actions, or local build
+app.post(
+  '/api/github/upload-release-apk',
+  express.raw({type: ['application/vnd.android.package-archive', 'application/octet-stream'], limit: '60mb'}),
+  async (req: Request, res: Response) => {
+    const token = (process.env.GITHUB_TOKEN || String(req.headers['x-github-token'] || '')).trim();
+    if (!token) {
+      res.status(400).json({
+        error: 'Ingresa tu token personal de GitHub (permiso repo) o configúralo en Settings > Secrets como GITHUB_TOKEN.',
+      });
+      return;
+    }
+
+    const rawRepo = String(req.query.repoName || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    if (!rawRepo || !/^[a-z0-9._-]{2,80}$/.test(rawRepo)) {
+      res.status(400).json({error: 'Nombre de repositorio inválido.'});
+      return;
+    }
+
+    const rawVersion = String(req.query.version || 'v1.0.0').trim();
+    const safeVersion = /^v?\d+\.\d+\.\d+(-[a-zA-Z0-9.]+)?$/.test(rawVersion)
+      ? rawVersion.startsWith('v')
+        ? rawVersion
+        : `v${rawVersion}`
+      : 'v1.0.0';
+
+    const rawFileName = String(req.query.fileName || 'AuraMind-Nexus-Android.apk').trim();
+    const safeFileName = rawFileName.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 80);
+    const finalFileName = safeFileName.toLowerCase().endsWith('.apk') ? safeFileName : `${safeFileName}.apk`;
+
+    const fileBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    if (fileBuffer.length < 100) {
+      res.status(400).json({error: 'El archivo .apk está vacío o no es válido.'});
+      return;
+    }
+
+    try {
+      const userRes = await githubFetch('/user', token);
+      if (!userRes.ok) {
+        res.status(401).json({error: 'Token de GitHub inválido o sin permiso repo.'});
+        return;
+      }
+      const userData = (await userRes.json()) as {login: string};
+      const owner = userData.login;
+
+      // Ensure repository exists
+      const repoCheck = await githubFetch(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(rawRepo)}`, token);
+      if (repoCheck.status === 404) {
+        const createRes = await githubFetch('/user/repos', token, {
+          method: 'POST',
+          body: JSON.stringify({
+            name: rawRepo,
+            description: 'AuraMind Nexus — Lanzamientos APK para tablet Lenovo Android',
+            private: false,
+            auto_init: true,
+          }),
+        });
+        if (!createRes.ok) {
+          res.status(createRes.status).json({error: 'No se pudo crear el repositorio en GitHub.'});
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 900));
+      } else if (!repoCheck.ok) {
+        res.status(repoCheck.status).json({error: 'No se pudo acceder al repositorio en GitHub.'});
+        return;
+      }
+
+      // Reuse existing release by tag or create a new Release (Lanzamiento)
+      interface GitHubReleasePayload {
+        id?: number;
+        html_url?: string;
+        upload_url?: string;
+        assets?: Array<{id: number; name: string}>;
+      }
+      let releaseData: GitHubReleasePayload | null = null;
+      const byTagRes = await githubFetch(
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(rawRepo)}/releases/tags/${encodeURIComponent(safeVersion)}`,
+        token
+      );
+      if (byTagRes.ok) {
+        releaseData = (await byTagRes.json()) as GitHubReleasePayload;
+      } else {
+        const createRelRes = await githubFetch(
+          `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(rawRepo)}/releases`,
+          token,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              tag_name: safeVersion,
+              name: `${rawRepo} ${safeVersion} (APK Android)`,
+              body: `Descarga **\`${finalFileName}\`** desde la sección **Assets** para instalarlo en tu tablet Lenovo Android.`,
+              draft: false,
+              prerelease: false,
+              make_latest: 'true',
+            }),
+          }
+        );
+        if (!createRelRes.ok) {
+          const errTxt = await createRelRes.text();
+          res.status(createRelRes.status).json({error: `No se pudo crear el lanzamiento en GitHub: ${errTxt.slice(0, 180)}`});
+          return;
+        }
+        releaseData = (await createRelRes.json()) as GitHubReleasePayload;
+      }
+
+      if (!releaseData?.id) {
+        res.status(502).json({error: 'GitHub no devolvió el ID del lanzamiento.'});
+        return;
+      }
+
+      // Replace asset if same filename already exists in this release
+      const existingAsset = releaseData.assets?.find((a) => a.name === finalFileName);
+      if (existingAsset?.id) {
+        await githubFetch(
+          `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(rawRepo)}/releases/assets/${existingAsset.id}`,
+          token,
+          {method: 'DELETE'}
+        );
+      }
+
+      // Upload APK binary directly to GitHub's official uploads host
+      const uploadUrl = `https://uploads.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(
+        rawRepo
+      )}/releases/${releaseData.id}/assets?name=${encodeURIComponent(finalFileName)}`;
+
+      const uploadRes = await fetch(uploadUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'AuraMind-Nexus-Builder',
+          'Content-Type': 'application/vnd.android.package-archive',
+          'Content-Length': String(fileBuffer.length),
+        },
+        body: new Uint8Array(fileBuffer),
+      });
+
+      if (!uploadRes.ok) {
+        const errTxt = await uploadRes.text();
+        res.status(uploadRes.status).json({error: `No se pudo adjuntar el APK al lanzamiento: ${errTxt.slice(0, 200)}`});
+        return;
+      }
+
+      const uploadedAsset = (await uploadRes.json()) as {browser_download_url?: string};
+      res.json({
+        owner,
+        repoName: rawRepo,
+        version: safeVersion,
+        releaseUrl: releaseData.html_url || `https://github.com/${owner}/${rawRepo}/releases`,
+        downloadUrl: uploadedAsset.browser_download_url || releaseData.html_url,
+        fileName: finalFileName,
+      });
+    } catch (err) {
+      console.error('[AuraMind /api/github/upload-release-apk error]', err);
+      res.status(500).json({error: 'Error de red al subir el APK a GitHub Releases.'});
+    }
+  }
+);
+
 // Mount Vite middleware in dev or serve static dist in production
 async function startServer() {
   if (!IS_PROD) {
