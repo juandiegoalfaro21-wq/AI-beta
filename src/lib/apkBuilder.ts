@@ -104,11 +104,11 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Configurar Java 21 para Android Gradle
+      - name: Configurar Java 17 para Android Gradle
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '21'
+          java-version: '17'
 
       - name: Instalar dependencias de Capacitor
         run: npm install
@@ -124,7 +124,7 @@ jobs:
       - name: Compilar APK instalable
         run: |
           cd android
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
           mkdir -p ../output
           cp app/build/outputs/apk/debug/app-debug.apk ../output/${repoName}-v${cleanVersion}-android.apk
 
@@ -134,11 +134,25 @@ jobs:
           name: ${repoName}-v${cleanVersion}-apk
           path: output/${repoName}-v${cleanVersion}-android.apk
 
-      - name: Adjuntar APK al Release de GitHub (cuando hay etiqueta v*)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Calcular etiqueta de Release
+        id: release_tag
+        run: |
+          if [[ "\${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "tag=\${GITHUB_REF_NAME}" >> "\$GITHUB_OUTPUT"
+          else
+            echo "tag=v${cleanVersion}-build.\${GITHUB_RUN_NUMBER}" >> "\$GITHUB_OUTPUT"
+          fi
+
+      - name: Publicar APK instalable en GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: \${{ steps.release_tag.outputs.tag }}
+          name: ${project.title} \${{ steps.release_tag.outputs.tag }} (APK Android)
+          body: "Descarga **\`${repoName}-v${cleanVersion}-android.apk\`** en **Assets** para instalarlo en tu tablet Lenovo Android."
           files: output/${repoName}-v${cleanVersion}-android.apk
+          make_latest: 'true'
+          draft: false
+          prerelease: false
 `;
 
   const readmeMd = `# ${project.title} (${project.currentVersion})

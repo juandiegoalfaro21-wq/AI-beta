@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       server_url:
-        description: 'URL publicada de AuraMind Nexus (opcional, para conectar IA y voz en servidor)'
+        description: 'URL publicada de AuraMind Nexus (para conectar IA y voz en servidor)'
         required: false
         default: 'https://ais-pre-74dalmcvmvnz3tnpiquyvr-953952445980.us-east1.run.app'
 
@@ -26,11 +26,11 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Configurar Java 21 (Android Gradle)
+      - name: Configurar Java 17 (compatible con Capacitor 6 / Android Gradle)
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '21'
+          java-version: '17'
 
       - name: Instalar dependencias y compilar interfaz web
         run: |
@@ -56,7 +56,7 @@ jobs:
           npx cap sync android
           chmod +x android/gradlew
 
-      - name: Habilitar permiso de micrófono en AndroidManifest.xml
+      - name: Habilitar permisos de red y micrófono en AndroidManifest.xml
         run: |
           node -e "
             const fs = require('fs');
@@ -78,7 +78,7 @@ jobs:
       - name: Compilar APK instalable
         run: |
           cd android
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
           mkdir -p ../output
           cp app/build/outputs/apk/debug/app-debug.apk ../output/AuraMind-Nexus-Android.apk
 
@@ -88,8 +88,29 @@ jobs:
           name: AuraMind-Nexus-Android-APK
           path: output/AuraMind-Nexus-Android.apk
 
-      - name: Adjuntar APK al Release (en etiquetas v*)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Calcular etiqueta de Release
+        id: release_tag
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=v1.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publicar APK instalable en GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.release_tag.outputs.tag }}
+          name: AuraMind Nexus ${{ steps.release_tag.outputs.tag }} (APK Android)
+          body: |
+            ## APK instalable para Tablet Lenovo (Android)
+            Descarga **`AuraMind-Nexus-Android.apk`** desde la sección **Assets** de abajo e instálalo en tu tablet Lenovo.
+
+            Incluye:
+            - Interfaz Liquid Glass optimizada para pantalla táctil y lápiz óptico
+            - Chat real con memoria, generación de apps HTML/PPT y voz neuronal en español
+            - Permisos de Internet y micrófono configurados
           files: output/AuraMind-Nexus-Android.apk
+          make_latest: 'true'
+          draft: false
+          prerelease: false
