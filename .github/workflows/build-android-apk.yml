@@ -34,12 +34,13 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Verificar Android SDK y licencias
+      - name: Verificar Android SDK 34 y licencias
         run: |
-          echo "ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "ANDROID_HOME=$SDK_ROOT"
           if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
             yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null 2>&1 || true
           fi
 
       - name: Instalar dependencias y compilar interfaz web
@@ -125,9 +126,10 @@ jobs:
 
             Incluye:
             - Interfaz Liquid Glass optimizada para pantalla táctil y lápiz óptico
-            - Chat real con memoria, generación de apps HTML/PPT y voz neuronal en español
+            - Chat rápido con memoria, generación de apps HTML/PPT y voz neuronal en español
             - Permisos de Internet y micrófono configurados
           files: output/AuraMind-Nexus-Android.apk
+          fail_on_unmatched_files: true
           make_latest: 'true'
           draft: false
           prerelease: false
