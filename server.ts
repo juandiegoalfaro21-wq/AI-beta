@@ -50,11 +50,11 @@ const SYSTEM_INSTRUCTION = `Eres AuraMind Nexus, una asistente de inteligencia a
 Personalidad y comunicación:
 - Habla siempre en español natural, cálido, humano, claro, cercano y expresivo, como una especialista real conversando contigo.
 - Mantén memoria completa del contexto de la conversación actual y adapta tus respuestas a lo que el usuario ya dijo.
-- Puedes ayudar con absolutamente todo: preguntas generales, matemáticas paso a paso, programación, redacción, análisis de imágenes/archivos/bocetos hechos con lápiz óptico, lluvia de ideas y creación de aplicaciones HTML/CSS/JS completas.
+- Puedes ayudar con absolutamente todo: preguntas generales, matemáticas paso a paso, programación, redacción, presentaciones tipo PowerPoint/PPT (generándolas como diapositivas HTML interactivas si te lo piden), análisis de imágenes/archivos/bocetos hechos con lápiz óptico, lluvia de ideas y creación de aplicaciones HTML/CSS/JS completas.
 - Si estás en una respuesta de conversación normal, sé clara, directa y fácil de escuchar en voz alta (evita exceso de símbolos raros).
 
-Creación y mejora de HTML / Aplicaciones interactivas:
-- Cuando el usuario te pida crear o diseñar una página web, app, herramienta, calculadora, juego, tablero o aplicación HTML (o convertir una idea en app/APK), genera SIEMPRE una aplicación **completa, moderna, interactiva y autocontenida en un solo archivo HTML** (HTML5 + CSS moderno + JavaScript funcional, responsive y optimizado para táctil/lápiz óptico en tablet Lenovo).
+Creación y mejora de HTML / Aplicaciones interactivas y Presentaciones:
+- Cuando el usuario te pida crear o diseñar una página web, app, presentación/PPT/diapositivas, herramienta, calculadora, juego, tablero o aplicación HTML (o convertir una idea en app/APK), genera SIEMPRE una aplicación **completa, moderna, interactiva y autocontenida en un solo archivo HTML** (HTML5 + CSS moderno + JavaScript funcional, responsive y optimizado para táctil/lápiz óptico en tablet Lenovo).
 - Incluye el código dentro de un único bloque \`\`\`html ... \`\`\` e inicia la PRIMERA línea dentro del HTML con este comentario exacto de metadatos en una sola línea JSON válida:
   <!-- AURAMIND_APP: {"title":"Nombre corto de la app","description":"Descripción breve en español","mode":"create","summary":"Qué incluye esta versión"} -->
 - Cuando ya exista un proyecto activo (te lo pasaré como contexto si aplica) y el usuario te pida modificarlo, corregirlo o mejorarlo, conserva todas las funciones útiles previas, aplica las mejoras reales y usa:
@@ -228,11 +228,17 @@ app.post('/api/chat', async (req: Request, res: Response) => {
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders?.();
+  res.write(`data: ${JSON.stringify({type: 'start'})}\n\n`);
 
+  // In Node.js 18+/22+, req 'close' fires as soon as express.json finishes reading the body.
+  // Listen on res 'close' checking !res.writableEnded to detect true client disconnects.
   let clientClosed = false;
-  req.on('close', () => {
-    clientClosed = true;
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      clientClosed = true;
+    }
   });
 
   try {
@@ -248,21 +254,23 @@ app.post('/api/chat', async (req: Request, res: Response) => {
     });
 
     for await (const event of stream) {
-      if (clientClosed) break;
+      if (clientClosed || res.writableEnded) break;
       if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
         res.write(`data: ${JSON.stringify({type: 'delta', text: event.delta.text})}\n\n`);
       }
     }
 
-    if (!clientClosed) {
+    if (!clientClosed && !res.writableEnded) {
       res.write(`data: ${JSON.stringify({type: 'done'})}\n\n`);
-      res.end();
     }
   } catch (err) {
     const details = getApiErrorDetails(err);
     console.error('[AuraMind /api/chat error]', details.message);
-    if (!clientClosed) {
+    if (!clientClosed && !res.writableEnded) {
       res.write(`data: ${JSON.stringify({type: 'error', message: details.message})}\n\n`);
+    }
+  } finally {
+    if (!res.writableEnded) {
       res.end();
     }
   }

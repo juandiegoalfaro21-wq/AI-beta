@@ -10,6 +10,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import {ChatPanel} from './components/ChatPanel';
+import {InstallTabletModal} from './components/InstallTabletModal';
 import {NexusLogo} from './components/NexusLogo';
 import {StudioPanel} from './components/StudioPanel';
 import {StylusSketchModal} from './components/StylusSketchModal';
@@ -104,6 +105,7 @@ export default function App() {
   const [voiceOrbOpen, setVoiceOrbOpen] = useState(false);
   const [voiceOrbMinimized, setVoiceOrbMinimized] = useState(false);
   const [sketchOpen, setSketchOpen] = useState(false);
+  const [installModalOpen, setInstallModalOpen] = useState(false);
   const [spokenPreview, setSpokenPreview] = useState('');
 
   // Streaming chat state
@@ -611,17 +613,17 @@ export default function App() {
           </button>
         </nav>
 
-        {/* Zone 3: Theme, PWA Install (when eligible), and primary Hablar trigger */}
+        {/* Zone 3: Theme, Install App / APK guide, and primary Hablar trigger */}
         <div className="flex items-center gap-2 shrink-0">
-          {isInstallable && !isInstalled && (
+          {!isInstalled && (
             <button
               type="button"
-              onClick={() => install()}
-              className="hidden h-9 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-white/20 md:flex whitespace-nowrap shrink-0"
-              title="Instalar en tablet Lenovo como app"
+              onClick={() => setInstallModalOpen(true)}
+              className="flex h-10 items-center gap-1.5 rounded-xl bg-white/12 px-3 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-white/22 whitespace-nowrap shrink-0"
+              title="Instalar en tablet Lenovo o generar APK"
             >
               <Download className="h-3.5 w-3.5" />
-              Instalar
+              <span className="hidden sm:inline">Instalar / APK</span>
             </button>
           )}
           <button
@@ -764,6 +766,19 @@ export default function App() {
         isOpen={sketchOpen}
         onClose={() => setSketchOpen(false)}
         onAttach={handleAttachSketch}
+      />
+
+      {/* Lenovo Tablet Install & Real APK Alternatives Modal */}
+      <InstallTabletModal
+        isOpen={installModalOpen}
+        isInstallable={isInstallable}
+        isInstalled={isInstalled}
+        onClose={() => setInstallModalOpen(false)}
+        onNativeInstall={install}
+        onOpenApkTab={() => {
+          setRightTab('apk');
+          if (layoutMode === 'chat') setLayoutMode('split');
+        }}
       />
 
       {/* Offline Connectivity Banner */}

@@ -26,6 +26,8 @@ export default defineConfig(() => {
           start_url: '/',
           scope: '/',
           lang: 'es',
+          categories: ['productivity', 'utilities'],
+          prefer_related_applications: false,
           icons: [
             {
               src: '/pwa-192x192.png',
