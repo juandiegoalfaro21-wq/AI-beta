@@ -29,13 +29,16 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Verificar Android SDK 34 y licencias
+      - name: Verificar Android SDK 34, build-tools y herramientas de imagen
         run: |
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           echo "ANDROID_HOME=$SDK_ROOT"
           if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
             yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
             "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null 2>&1 || true
+          fi
+          if ! command -v convert >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick >/dev/null
           fi
 
       - name: Instalar dependencias y compilar interfaz web embebida
@@ -50,8 +53,11 @@ jobs:
           node << 'EOF'
           const fs = require('fs');
           const cfg = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
-          // Do NOT set server.url — embed dist/ directly inside the APK so it ALWAYS opens
+          // Sin server.url: embebe dist/ dentro del APK para abrir al instante sin "Página no disponible"
+          cfg.appId = 'com.auramind.nexus';
+          cfg.appName = 'AuraMind Nexus';
           cfg.webDir = 'dist';
+          cfg.android = { ...(cfg.android || {}), backgroundColor: '#04070D', allowMixedContent: false };
           cfg.server = { androidScheme: 'https', cleartext: false };
           fs.writeFileSync('capacitor.config.json', JSON.stringify(cfg, null, 2));
           EOF
@@ -61,14 +67,52 @@ jobs:
           npx cap sync android
           chmod +x android/gradlew
 
-      - name: Habilitar permisos de red y micrófono en AndroidManifest.xml
+      - name: Configurar versión dinámica, compatibilidad Android 5.1-15 y permisos
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
           node << 'EOF'
           const fs = require('fs');
-          const p = 'android/app/src/main/AndroidManifest.xml';
-          let xml = fs.readFileSync(p, 'utf8');
+          const runNum = Math.max(1, parseInt(process.env.RUN_NUMBER || '1', 10) || 1);
+          const versionCode = 100 + runNum;
+          const versionName = '1.2.' + runNum;
+
+          // 1) Asegurar SDKs compatibles en android/variables.gradle
+          const varsPath = 'android/variables.gradle';
+          if (fs.existsSync(varsPath)) {
+            let vars = fs.readFileSync(varsPath, 'utf8');
+            vars = vars.replace(/minSdkVersion\s*=\s*\d+/g, 'minSdkVersion = 22');
+            vars = vars.replace(/compileSdkVersion\s*=\s*\d+/g, 'compileSdkVersion = 34');
+            vars = vars.replace(/targetSdkVersion\s*=\s*\d+/g, 'targetSdkVersion = 34');
+            fs.writeFileSync(varsPath, vars);
+          }
+
+          // 2) Incrementar versionCode y versionName en android/app/build.gradle
+          const gradlePath = 'android/app/build.gradle';
+          if (fs.existsSync(gradlePath)) {
+            let gradle = fs.readFileSync(gradlePath, 'utf8');
+            if (/versionCode\s+\d+/.test(gradle)) {
+              gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode ' + versionCode);
+            } else {
+              gradle = gradle.replace(/defaultConfig\s*\{/, 'defaultConfig {\n        versionCode ' + versionCode);
+            }
+            if (/versionName\s+"[^"]*"/.test(gradle)) {
+              gradle = gradle.replace(/versionName\s+"[^"]*"/, 'versionName "' + versionName + '"');
+            } else {
+              gradle = gradle.replace(/defaultConfig\s*\{/, 'defaultConfig {\n        versionName "' + versionName + '"');
+            }
+            if (!gradle.includes('multiDexEnabled')) {
+              gradle = gradle.replace(/defaultConfig\s*\{/, 'defaultConfig {\n        multiDexEnabled true');
+            }
+            fs.writeFileSync(gradlePath, gradle);
+          }
+
+          // 3) Permisos de red, audio y aceleración por hardware en AndroidManifest.xml
+          const manifestPath = 'android/app/src/main/AndroidManifest.xml';
+          let xml = fs.readFileSync(manifestPath, 'utf8');
           const perms = [
             '<uses-permission android:name="android.permission.INTERNET" />',
+            '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
             '<uses-permission android:name="android.permission.RECORD_AUDIO" />',
             '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
           ];
@@ -77,16 +121,129 @@ jobs:
               xml = xml.replace('<application', perm + '\n    <application');
             }
           }
-          fs.writeFileSync(p, xml);
+          if (!xml.includes('android:hardwareAccelerated=')) {
+            xml = xml.replace('<application', '<application android:hardwareAccelerated="true"');
+          }
+          if (!xml.includes('android:usesCleartextTraffic=')) {
+            xml = xml.replace('<application', '<application android:usesCleartextTraffic="false"');
+          }
+          fs.writeFileSync(manifestPath, xml);
+
+          // 4) Color de fondo oscuro zafiro para el ícono adaptativo Android 8+
+          const bgXmlPath = 'android/app/src/main/res/values/ic_launcher_background.xml';
+          fs.mkdirSync('android/app/src/main/res/values', { recursive: true });
+          fs.writeFileSync(
+            bgXmlPath,
+            '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#04070D</color>\n</resources>\n'
+          );
+
+          console.log('Configurado Android versionCode=' + versionCode + ' versionName=' + versionName);
           EOF
 
-      - name: Compilar APK instalable autocontenido
+      - name: Aplicar nuevo ícono zafiro/titanio en todas las resoluciones Android
         run: |
+          ICON_SRC="public/pwa-512x512.png"
+          if [ -f "$ICON_SRC" ]; then
+            declare -A LAUNCHER_SIZES=(
+              ["mipmap-mdpi"]=48
+              ["mipmap-hdpi"]=72
+              ["mipmap-xhdpi"]=96
+              ["mipmap-xxhdpi"]=144
+              ["mipmap-xxxhdpi"]=192
+            )
+            declare -A FG_SIZES=(
+              ["mipmap-mdpi"]=108
+              ["mipmap-hdpi"]=162
+              ["mipmap-xhdpi"]=216
+              ["mipmap-xxhdpi"]=324
+              ["mipmap-xxxhdpi"]=432
+            )
+            for DIR in "${!LAUNCHER_SIZES[@]}"; do
+              SIZE="${LAUNCHER_SIZES[$DIR]}"
+              FG="${FG_SIZES[$DIR]}"
+              INNER=$(( FG * 70 / 100 ))
+              mkdir -p "android/app/src/main/res/$DIR"
+              convert "$ICON_SRC" -resize "${SIZE}x${SIZE}^" -gravity center -extent "${SIZE}x${SIZE}" "android/app/src/main/res/$DIR/ic_launcher.png"
+              convert "$ICON_SRC" -resize "${SIZE}x${SIZE}^" -gravity center -extent "${SIZE}x${SIZE}" "android/app/src/main/res/$DIR/ic_launcher_round.png"
+              convert -size "${FG}x${FG}" xc:none \( "$ICON_SRC" -resize "${INNER}x${INNER}^" -gravity center -extent "${INNER}x${INNER}" \) -gravity center -composite "android/app/src/main/res/$DIR/ic_launcher_foreground.png"
+            done
+            echo "Íconos Android regenerados correctamente."
+          fi
+
+      - name: Compilar, alinear (zipalign) y firmar APK Release (v1 + v2 + v3)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BUILD_TOOLS_DIR="$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)"
+          ZIPALIGN="$BUILD_TOOLS_DIR/zipalign"
+          APKSIGNER="$BUILD_TOOLS_DIR/apksigner"
+          echo "Usando build-tools: $BUILD_TOOLS_DIR"
+
           cd android
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
+
+          RAW_APK="$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          if [ -z "$RAW_APK" ]; then
+            echo "No se encontró el APK en app/build/outputs/apk/release"
+            exit 1
+          fi
+          echo "APK compilado: $RAW_APK"
+
           mkdir -p ../output
-          cp app/build/outputs/apk/debug/app-debug.apk ../output/AuraMind-Nexus-Android.apk
-          ls -lh ../output/AuraMind-Nexus-Android.apk
+          ALIGNED_APK="../output/aligned.apk"
+          FINAL_APK="../output/AuraMind-Nexus-Android.apk"
+
+          "$ZIPALIGN" -f -p 4 "$RAW_APK" "$ALIGNED_APK"
+
+          # Usar keystore fijo de Secrets si está configurado; de lo contrario generar uno RSA-2048 válido
+          KS_PATH="../output/signing.jks"
+          if [ -n "${KEYSTORE_BASE64:-}" ] && [ -n "${KEYSTORE_PASSWORD:-}" ]; then
+            echo "Firmando con keystore persistente desde GitHub Secrets..."
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KS_PATH"
+            KS_PASS="$KEYSTORE_PASSWORD"
+            K_ALIAS="${KEY_ALIAS:-auramind}"
+            K_PASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+          else
+            echo "Generando keystore RSA-2048 válido para firma v1+v2+v3..."
+            KS_PASS="auramind-nexus-release-key"
+            K_ALIAS="auramind"
+            K_PASS="$KS_PASS"
+            rm -f "$KS_PATH"
+            keytool -genkeypair -v \
+              -keystore "$KS_PATH" \
+              -storepass "$KS_PASS" \
+              -alias "$K_ALIAS" \
+              -keypass "$K_PASS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=AuraMind Nexus, OU=Mobile, O=AuraMind, L=Madrid, C=ES"
+          fi
+
+          "$APKSIGNER" sign \
+            --ks "$KS_PATH" \
+            --ks-pass "pass:$KS_PASS" \
+            --ks-key-alias "$K_ALIAS" \
+            --key-pass "pass:$K_PASS" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$FINAL_APK" \
+            "$ALIGNED_APK"
+
+          echo "=== Verificando firma digital del APK (v1 + v2 + v3) ==="
+          "$APKSIGNER" verify --verbose --print-certs "$FINAL_APK"
+
+          echo "=== Verificando contenido embebido del APK ==="
+          unzip -l "$FINAL_APK" | grep -E "AndroidManifest\.xml|classes\.dex|assets/public/index\.html" | head -n 10
+
+          rm -f "$KS_PATH" "$ALIGNED_APK"
+          ls -lh "$FINAL_APK"
 
       - name: Subir APK descargable en Artifacts
         uses: actions/upload-artifact@v4
@@ -101,7 +258,7 @@ jobs:
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
-            echo "tag=v1.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "tag=v1.2.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Publicar APK instalable en GitHub Releases (Lanzamientos)
@@ -110,15 +267,22 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ steps.release_tag.outputs.tag }}
-          name: AuraMind Nexus ${{ steps.release_tag.outputs.tag }} (APK Android)
+          name: AuraMind Nexus ${{ steps.release_tag.outputs.tag }} (APK Android firmado)
           body: |
-            ## APK instalable para Tablet Lenovo (Android)
-            Descarga **`AuraMind-Nexus-Android.apk`** desde la sección **Assets** de este lanzamiento e instálalo en tu tablet Lenovo.
+            ## APK instalable y firmado para Tablet Lenovo (Android 5.1 – 15)
+            Descarga **`AuraMind-Nexus-Android.apk`** desde **Assets** abajo.
 
-            Esta versión incluye toda la aplicación **empaquetada directamente dentro del APK** (abre al instante sin "Página no disponible").
-            - Interfaz Liquid Glass optimizada para pantalla táctil y lápiz óptico
-            - Probador interno HTML, cuaderno táctil y pizarra para lápiz óptico listos incluso sin conexión
-            - Conecta tu URL publicada de servidor en **APK / GitHub** para chat IA y voz neuronal en español
+            ### ⚠️ Si antes te salió "El paquete no se pudo instalar"
+            1. **Desinstala primero** cualquier versión anterior de **AuraMind Nexus** en tu tablet Lenovo (Android bloquea actualizaciones cuando cambia la firma del APK).
+            2. Asegúrate de tener activado **Permitir instalar apps desconocidas** para tu navegador o gestor de archivos.
+            3. Abre el nuevo **`AuraMind-Nexus-Android.apk`** e instálalo.
+
+            ### Qué incluye esta versión (v1.2.0)
+            - **APK Release alineado y firmado (v1 + v2 + v3)** con `zipalign` y `apksigner verify`
+            - **Web embebida localmente** (`dist/index.html` dentro del APK — abre al instante sin "Página no disponible")
+            - **Nuevo ícono 4K zafiro/titanio** en todas las resoluciones Android y fondo de cristal líquido
+            - **Compatibilidad ampliada**: `minSdkVersion 22`, `targetSdkVersion 34`, `versionCode` incremental automático
+            - **IA rápida en español** (`gemini-3.5-flash-lite`), respaldo `/api/chat-json`, voz neuronal con lip-sync, pizarra para lápiz óptico, probador HTML interno y pestaña **Detalles y Arreglos**
           files: output/AuraMind-Nexus-Android.apk
           fail_on_unmatched_files: true
           make_latest: 'true'

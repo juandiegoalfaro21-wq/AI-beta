@@ -121,12 +121,44 @@ jobs:
           npx cap sync android
           chmod +x android/gradlew
 
-      - name: Compilar APK instalable
+      - name: Configurar versión y compatibilidad Android
+        env:
+          RUN_NUMBER: \${{ github.run_number }}
         run: |
+          node << 'EOF'
+          const fs = require('fs');
+          const runNum = Math.max(1, parseInt(process.env.RUN_NUMBER || '1', 10) || 1);
+          const varsPath = 'android/variables.gradle';
+          if (fs.existsSync(varsPath)) {
+            let vars = fs.readFileSync(varsPath, 'utf8');
+            vars = vars.replace(/minSdkVersion\\s*=\\s*\\d+/g, 'minSdkVersion = 22');
+            vars = vars.replace(/compileSdkVersion\\s*=\\s*\\d+/g, 'compileSdkVersion = 34');
+            vars = vars.replace(/targetSdkVersion\\s*=\\s*\\d+/g, 'targetSdkVersion = 34');
+            fs.writeFileSync(varsPath, vars);
+          }
+          const gradlePath = 'android/app/build.gradle';
+          if (fs.existsSync(gradlePath)) {
+            let gradle = fs.readFileSync(gradlePath, 'utf8');
+            gradle = gradle.replace(/versionCode\\s+\\d+/, 'versionCode ' + (100 + runNum));
+            gradle = gradle.replace(/versionName\\s+"[^"]*"/, 'versionName "${cleanVersion}.' + runNum + '"');
+            fs.writeFileSync(gradlePath, gradle);
+          }
+          EOF
+
+      - name: Compilar, alinear y firmar APK Release (v1 + v2 + v3)
+        run: |
+          set -euo pipefail
+          SDK_ROOT="\${ANDROID_HOME:-\$ANDROID_SDK_ROOT}"
+          BUILD_TOOLS_DIR="\$(ls -d "\$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)"
           cd android
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
+          RAW_APK="\$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)"
           mkdir -p ../output
-          cp app/build/outputs/apk/debug/app-debug.apk ../output/${repoName}-v${cleanVersion}-android.apk
+          "\$BUILD_TOOLS_DIR/zipalign" -f -p 4 "\$RAW_APK" ../output/aligned.apk
+          keytool -genkeypair -v -keystore ../output/signing.jks -storepass auramind-release-key -alias auramind -keypass auramind-release-key -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=AuraMind App, O=AuraMind, C=ES"
+          "\$BUILD_TOOLS_DIR/apksigner" sign --ks ../output/signing.jks --ks-pass pass:auramind-release-key --ks-key-alias auramind --key-pass pass:auramind-release-key --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out ../output/${repoName}-v${cleanVersion}-android.apk ../output/aligned.apk
+          "\$BUILD_TOOLS_DIR/apksigner" verify --verbose ../output/${repoName}-v${cleanVersion}-android.apk
+          rm -f ../output/signing.jks ../output/aligned.apk
 
       - name: Publicar artefacto APK descargable
         uses: actions/upload-artifact@v4
@@ -147,9 +179,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: \${{ steps.release_tag.outputs.tag }}
-          name: ${project.title} \${{ steps.release_tag.outputs.tag }} (APK Android)
-          body: "Descarga **\`${repoName}-v${cleanVersion}-android.apk\`** en **Assets** para instalarlo en tu tablet Lenovo Android."
+          name: ${project.title} \${{ steps.release_tag.outputs.tag }} (APK Android firmado)
+          body: "Descarga **\`${repoName}-v${cleanVersion}-android.apk\`** en **Assets**. Si tenías una versión anterior instalada, desinstálala primero antes de instalar esta."
           files: output/${repoName}-v${cleanVersion}-android.apk
+          fail_on_unmatched_files: true
           make_latest: 'true'
           draft: false
           prerelease: false
