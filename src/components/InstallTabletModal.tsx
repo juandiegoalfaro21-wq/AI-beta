@@ -12,6 +12,7 @@ import {
   UploadCloud,
   X,
 } from 'lucide-react';
+import {apiUrl, loadStoredApiBase, saveStoredApiBase} from '../lib/apiClient';
 import {NexusLogo} from './NexusLogo';
 
 interface InstallTabletModalProps {
@@ -52,6 +53,8 @@ export const InstallTabletModal: React.FC<InstallTabletModalProps> = ({
   const [uploadResult, setUploadResult] = useState<{releaseUrl: string; downloadUrl: string; fileName: string} | null>(
     null
   );
+  const [apiBaseInput, setApiBaseInput] = useState(() => loadStoredApiBase());
+  const [apiSaved, setApiSaved] = useState(false);
 
   if (!isOpen) return null;
 
@@ -99,7 +102,7 @@ export const InstallTabletModal: React.FC<InstallTabletModalProps> = ({
         headers['x-github-token'] = ghToken.trim();
       }
 
-      const resp = await fetch(`/api/github/upload-release-apk?${qs.toString()}`, {
+      const resp = await fetch(apiUrl(`/api/github/upload-release-apk?${qs.toString()}`), {
         method: 'POST',
         headers,
         body: selectedApk,
@@ -158,6 +161,39 @@ export const InstallTabletModal: React.FC<InstallTabletModalProps> = ({
         </div>
 
         <div className="grid gap-4 overflow-y-auto p-5 nexus-scroll">
+          {/* Server URL setting for the standalone bundled Android APK */}
+          <div className="rounded-2xl border border-[var(--glass-hairline)] bg-[var(--glass-bg-subtle)] p-4">
+            <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">
+              Servidor de IA para el APK (opcional)
+            </h3>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+              El APK ahora abre <strong>integrado localmente</strong> (sin “Página no disponible”). Para usar la IA y la voz neuronal dentro del APK, pega aquí tu enlace publicado de <strong>Publicar</strong> y guarda.
+            </p>
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              <input
+                type="url"
+                value={apiBaseInput}
+                onChange={(e) => {
+                  setApiBaseInput(e.target.value);
+                  setApiSaved(false);
+                }}
+                placeholder="https://tu-app-publicada.run.app"
+                className="h-10 min-w-[200px] flex-1 rounded-xl border border-[var(--glass-hairline)] bg-slate-950/50 px-3 text-xs text-[var(--text-primary)] outline-none focus:border-blue-500"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  saveStoredApiBase(apiBaseInput);
+                  setApiSaved(true);
+                  setTimeout(() => setApiSaved(false), 2500);
+                }}
+                className="h-10 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white hover:bg-blue-500 whitespace-nowrap"
+              >
+                {apiSaved ? 'Guardado' : 'Guardar URL'}
+              </button>
+            </div>
+          </div>
+
           {/* Option 1: Instant App / PWA Installation */}
           <div className="rounded-2xl border border-blue-500/35 bg-blue-600/10 p-4">
             <div className="flex items-start gap-3">

@@ -23,6 +23,7 @@ import {
   parseAssistantHtmlArtifact,
   STARTER_PROJECT,
 } from './lib/appParser';
+import {apiUrl} from './lib/apiClient';
 import {ASSETS} from './lib/assets';
 import {
   loadActiveIds,
@@ -157,7 +158,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    fetch('/api/health')
+    fetch(apiUrl('/api/health'))
       .then((r) => r.json())
       .then((d: {hasServerGitHubToken?: boolean}) => {
         setHasServerGitHubToken(Boolean(d.hasServerGitHubToken));
@@ -275,7 +276,7 @@ export default function App() {
       };
 
       try {
-        const resp = await fetch('/api/chat', {
+        const resp = await fetch(apiUrl('/api/chat'), {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           signal: controller.signal,
@@ -331,7 +332,7 @@ export default function App() {
 
         // Automatic fallback to non-streaming JSON for Android WebViews / buffered proxies
         if (!fullReply.trim() && !controller.signal.aborted) {
-          const fbResp = await fetch('/api/chat-json', {
+          const fbResp = await fetch(apiUrl('/api/chat-json'), {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             signal: controller.signal,

@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
+import {apiUrl} from '../lib/apiClient';
 import type {VoiceOption, VoiceOptionId, VoiceState} from '../types';
 
 export const VOICE_OPTIONS: VoiceOption[] = [
@@ -207,7 +208,7 @@ export function useVoiceEngine({voiceId, onFinalTranscript}: UseVoiceEngineOptio
 
         try {
           const audioBase64 = await blobToBase64(blob);
-          const resp = await fetch('/api/transcribe', {
+          const resp = await fetch(apiUrl('/api/transcribe'), {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({audioBase64, mimeType}),
@@ -334,7 +335,7 @@ export function useVoiceEngine({voiceId, onFinalTranscript}: UseVoiceEngineOptio
       const selectedVoice = VOICE_OPTIONS.find((v) => v.id === voiceId) || VOICE_OPTIONS[0];
 
       try {
-        const resp = await fetch('/api/tts', {
+        const resp = await fetch(apiUrl('/api/tts'), {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           signal: controller.signal,

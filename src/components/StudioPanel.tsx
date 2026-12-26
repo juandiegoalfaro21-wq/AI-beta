@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import {buildApkProjectFiles, downloadApkReadyZip, downloadStandaloneHtml} from '../lib/apkBuilder';
+import {apiUrl} from '../lib/apiClient';
 import {slugifyProjectName} from '../lib/appParser';
 import type {BuildStatus, GitHubPublishInfo, PreviewDevice, RightPanelTab, StudioProject} from '../types';
 
@@ -111,7 +112,7 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
     setPublishSuccess(null);
     try {
       const bundle = buildApkProjectFiles(activeProject);
-      const resp = await fetch('/api/github/publish', {
+      const resp = await fetch(apiUrl('/api/github/publish'), {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
