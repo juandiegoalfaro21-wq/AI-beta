@@ -134,32 +134,10 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-// Streaming multi-turn chat endpoint using @google/genai Interactions API
-app.post('/api/chat', async (req: Request, res: Response) => {
-  if (!process.env.GEMINI_API_KEY) {
-    res.status(500).json({
-      error: 'Falta configurar GEMINI_API_KEY en Settings > Secrets.',
-    });
-    return;
-  }
-
-  const body = req.body as {
-    messages?: IncomingMessage[];
-    activeProject?: ActiveProjectContext | null;
-    preferCode?: boolean;
-  };
-
-  const messages = Array.isArray(body?.messages) ? body.messages : [];
-  if (messages.length === 0) {
-    res.status(400).json({error: 'No se recibieron mensajes para procesar.'});
-    return;
-  }
-
-  const activeProject = body?.activeProject && typeof body.activeProject.html === 'string'
-    ? body.activeProject
-    : null;
-
-  // Build stateless multi-turn step replay (store: false)
+function buildInteractionInput(
+  messages: IncomingMessage[],
+  activeProject: ActiveProjectContext | null
+): Array<Record<string, unknown>> {
   const interactionInput: Array<Record<string, unknown>> = [];
   const recentMessages = messages.slice(-16);
 
@@ -201,7 +179,7 @@ app.post('/api/chat', async (req: Request, res: Response) => {
         const truncatedHtml = activeProject.html.slice(0, 48000);
         userText =
           `${userText}\n\n[Contexto del proyecto activo en el panel derecho: "${activeProject.title}" (${activeProject.currentVersion})]\n` +
-          `Si el usuario pide cambiar, mejorar, corregir o convertir este proyecto, usa mode:"improve" y entrega el HTML completo actualizado:\n` +
+          `Usa mode:"improve" y entrega el HTML completo actualizado:\n` +
           `\`\`\`html\n${truncatedHtml}\n\`\`\``;
       }
 
@@ -215,7 +193,6 @@ app.post('/api/chat', async (req: Request, res: Response) => {
         content: contentBlocks,
       });
     } else {
-      // Strip huge historical HTML blocks so context stays crisp and fast
       const compactAssistant = msg.content.replace(/```html[\s\S]*?```/g, '[Aplicación HTML generada en el panel derecho]');
       interactionInput.push({
         type: 'model_output',
@@ -223,6 +200,35 @@ app.post('/api/chat', async (req: Request, res: Response) => {
       });
     }
   }
+
+  return interactionInput;
+}
+
+// Streaming multi-turn chat endpoint using @google/genai Interactions API
+app.post('/api/chat', async (req: Request, res: Response) => {
+  if (!process.env.GEMINI_API_KEY) {
+    res.status(500).json({
+      error: 'Falta configurar GEMINI_API_KEY en Settings > Secrets.',
+    });
+    return;
+  }
+
+  const body = req.body as {
+    messages?: IncomingMessage[];
+    activeProject?: ActiveProjectContext | null;
+    preferCode?: boolean;
+  };
+
+  const messages = Array.isArray(body?.messages) ? body.messages : [];
+  if (messages.length === 0) {
+    res.status(400).json({error: 'No se recibieron mensajes para procesar.'});
+    return;
+  }
+
+  const activeProject = body?.activeProject && typeof body.activeProject.html === 'string'
+    ? body.activeProject
+    : null;
+  const interactionInput = buildInteractionInput(messages, activeProject);
 
   // Configure SSE streaming headers
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -243,12 +249,9 @@ app.post('/api/chat', async (req: Request, res: Response) => {
 
   try {
     const stream = await ai.interactions.create({
-      model: 'gemini-helium',
+      model: 'gemini-3.5-flash-lite',
       system_instruction: SYSTEM_INSTRUCTION,
       input: interactionInput as never,
-      generation_config: {
-        thinking_level: body?.preferCode ? 'medium' : 'low',
-      },
       stream: true,
       store: false,
     });
@@ -273,6 +276,44 @@ app.post('/api/chat', async (req: Request, res: Response) => {
     if (!res.writableEnded) {
       res.end();
     }
+  }
+});
+
+// Non-streaming JSON fallback for Android WebViews / proxies that buffer SSE
+app.post('/api/chat-json', async (req: Request, res: Response) => {
+  if (!process.env.GEMINI_API_KEY) {
+    res.status(500).json({error: 'Falta configurar GEMINI_API_KEY en Settings > Secrets.'});
+    return;
+  }
+
+  const body = req.body as {
+    messages?: IncomingMessage[];
+    activeProject?: ActiveProjectContext | null;
+    preferCode?: boolean;
+  };
+  const messages = Array.isArray(body?.messages) ? body.messages : [];
+  if (messages.length === 0) {
+    res.status(400).json({error: 'No se recibieron mensajes para procesar.'});
+    return;
+  }
+
+  const activeProject = body?.activeProject && typeof body.activeProject.html === 'string'
+    ? body.activeProject
+    : null;
+  const interactionInput = buildInteractionInput(messages, activeProject);
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: 'gemini-3.5-flash-lite',
+      system_instruction: SYSTEM_INSTRUCTION,
+      input: interactionInput as never,
+      store: false,
+    });
+    res.json({text: interaction.output_text || ''});
+  } catch (err) {
+    const details = getApiErrorDetails(err);
+    console.error('[AuraMind /api/chat-json error]', details.message);
+    res.status(details.status).json({error: details.message});
   }
 });
 

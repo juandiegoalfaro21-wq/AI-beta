@@ -193,10 +193,10 @@ export const InstallTabletModal: React.FC<InstallTabletModalProps> = ({
               </div>
               <div className="min-w-0 flex-1">
                 <h3 className="font-display text-base font-semibold text-[var(--text-primary)]">
-                  3. Compilar .APK automático en GitHub Actions (ya configurado)
+                  3. Descargar .APK desde GitHub Lanzamientos (Releases)
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                  Ya incluí <code>capacitor.config.json</code> y <code>.github/workflows/build-android-apk.yml</code> con permiso de micrófono. Al subir el proyecto a GitHub, la pestaña <strong>Actions</strong> compila automáticamente <strong>AuraMind-Nexus-Android.apk</strong>.
+                  El flujo <code>.github/workflows/build-android-apk.yml</code> ya está listo para compilar y publicar automáticamente <strong>AuraMind-Nexus-Android.apk</strong> en la sección <strong>Lanzamientos (Releases → Latest)</strong> de tu repositorio. En GitHub verifica <strong>Settings → Actions → General → Read and write permissions</strong>.
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button

@@ -1,4 +1,4 @@
-name: Compilar APK Android (AuraMind Nexus)
+name: Compilar APK Android y Publicar en Releases
 
 on:
   push:
@@ -17,6 +17,8 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
@@ -32,24 +34,35 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Verificar Android SDK y licencias
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+
       - name: Instalar dependencias y compilar interfaz web
         run: |
-          npm install
+          npm install --legacy-peer-deps
           npm run build
 
-      - name: Instalar Capacitor Android y generar proyecto nativo
+      - name: Instalar Capacitor Android y configurar servidor
         env:
           SERVER_URL: ${{ github.event.inputs.server_url || 'https://ais-pre-74dalmcvmvnz3tnpiquyvr-953952445980.us-east1.run.app' }}
         run: |
-          npm install --no-save @capacitor/core@6 @capacitor/android@6 @capacitor/cli@6
-          node -e "
-            const fs = require('fs');
-            const cfg = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
-            if (process.env.SERVER_URL) {
-              cfg.server = { ...cfg.server, url: process.env.SERVER_URL, androidScheme: 'https' };
-            }
-            fs.writeFileSync('capacitor.config.json', JSON.stringify(cfg, null, 2));
-          "
+          npm install --no-save --legacy-peer-deps @capacitor/core@6 @capacitor/android@6 @capacitor/cli@6
+          node << 'EOF'
+          const fs = require('fs');
+          const cfg = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
+          if (process.env.SERVER_URL) {
+            cfg.server = Object.assign({}, cfg.server, {
+              url: process.env.SERVER_URL,
+              androidScheme: 'https',
+            });
+          }
+          fs.writeFileSync('capacitor.config.json', JSON.stringify(cfg, null, 2));
+          EOF
           if [ ! -d "android" ]; then
             npx cap add android
           fi
@@ -58,22 +71,22 @@ jobs:
 
       - name: Habilitar permisos de red y micrófono en AndroidManifest.xml
         run: |
-          node -e "
-            const fs = require('fs');
-            const p = 'android/app/src/main/AndroidManifest.xml';
-            let xml = fs.readFileSync(p, 'utf8');
-            const perms = [
-              '<uses-permission android:name=\"android.permission.INTERNET\" />',
-              '<uses-permission android:name=\"android.permission.RECORD_AUDIO\" />',
-              '<uses-permission android:name=\"android.permission.MODIFY_AUDIO_SETTINGS\" />'
-            ];
-            for (const perm of perms) {
-              if (!xml.includes(perm)) {
-                xml = xml.replace('<application', perm + '\n    <application');
-              }
+          node << 'EOF'
+          const fs = require('fs');
+          const p = 'android/app/src/main/AndroidManifest.xml';
+          let xml = fs.readFileSync(p, 'utf8');
+          const perms = [
+            '<uses-permission android:name="android.permission.INTERNET" />',
+            '<uses-permission android:name="android.permission.RECORD_AUDIO" />',
+            '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+          ];
+          for (const perm of perms) {
+            if (!xml.includes(perm)) {
+              xml = xml.replace('<application', perm + '\n    <application');
             }
-            fs.writeFileSync(p, xml);
-          "
+          }
+          fs.writeFileSync(p, xml);
+          EOF
 
       - name: Compilar APK instalable
         run: |
@@ -81,14 +94,16 @@ jobs:
           ./gradlew assembleDebug --no-daemon
           mkdir -p ../output
           cp app/build/outputs/apk/debug/app-debug.apk ../output/AuraMind-Nexus-Android.apk
+          ls -lh ../output/AuraMind-Nexus-Android.apk
 
-      - name: Subir APK descargable (Artifacts)
+      - name: Subir APK descargable en Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: AuraMind-Nexus-Android-APK
           path: output/AuraMind-Nexus-Android.apk
+          retention-days: 30
 
-      - name: Calcular etiqueta de Release
+      - name: Calcular etiqueta de Lanzamiento (Release)
         id: release_tag
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
@@ -97,14 +112,16 @@ jobs:
             echo "tag=v1.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Publicar APK instalable en GitHub Releases
+      - name: Publicar APK instalable en GitHub Releases (Lanzamientos)
         uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ steps.release_tag.outputs.tag }}
           name: AuraMind Nexus ${{ steps.release_tag.outputs.tag }} (APK Android)
           body: |
             ## APK instalable para Tablet Lenovo (Android)
-            Descarga **`AuraMind-Nexus-Android.apk`** desde la sección **Assets** de abajo e instálalo en tu tablet Lenovo.
+            Descarga **`AuraMind-Nexus-Android.apk`** desde la sección **Assets** de este lanzamiento e instálalo en tu tablet Lenovo.
 
             Incluye:
             - Interfaz Liquid Glass optimizada para pantalla táctil y lápiz óptico

@@ -250,77 +250,99 @@ export default function App() {
       chatAbortRef.current = controller;
 
       let fullReply = '';
+      const requestPayload = {
+        messages: updatedMessages.map((m) => ({
+          role: m.role,
+          content: m.content,
+          attachments: m.attachments?.map((a) => ({
+            name: a.name,
+            mimeType: a.mimeType,
+            kind: a.kind,
+            dataBase64: a.dataBase64,
+            textContent: a.textContent,
+          })),
+        })),
+        // Only send the active project's full HTML when the user actually asks to modify/improve it
+        activeProject:
+          intent === 'improve' && activeProject
+            ? {
+                title: activeProject.title,
+                currentVersion: activeProject.currentVersion,
+                html: activeProject.html,
+              }
+            : null,
+        preferCode: Boolean(intent),
+      };
+
       try {
         const resp = await fetch('/api/chat', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           signal: controller.signal,
-          body: JSON.stringify({
-            messages: updatedMessages.map((m) => ({
-              role: m.role,
-              content: m.content,
-              attachments: m.attachments?.map((a) => ({
-                name: a.name,
-                mimeType: a.mimeType,
-                kind: a.kind,
-                dataBase64: a.dataBase64,
-                textContent: a.textContent,
-              })),
-            })),
-            activeProject: activeProject
-              ? {
-                  title: activeProject.title,
-                  currentVersion: activeProject.currentVersion,
-                  html: activeProject.html,
-                }
-              : null,
-            preferCode: Boolean(intent),
-          }),
+          body: JSON.stringify(requestPayload),
         });
 
-        if (!resp.ok || !resp.body) {
-          const errData = (await resp.json().catch(() => ({}))) as {error?: string};
-          throw new Error(errData.error || 'No se pudo conectar con el asistente.');
-        }
+        if (resp.ok && resp.body) {
+          const reader = resp.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
 
-        const reader = resp.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
+          while (true) {
+            const {done, value} = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, {stream: true});
+            const lines = buffer.split('\n');
+            buffer = lines.pop() || '';
 
-        while (true) {
-          const {done, value} = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, {stream: true});
-          const lines = buffer.split('\n');
-          buffer = lines.pop() || '';
-
-          for (const line of lines) {
-            if (!line.startsWith('data:')) continue;
-            const jsonStr = line.slice(5).trim();
-            if (!jsonStr) continue;
-            let parsedEvt: {type?: string; text?: string; message?: string};
-            try {
-              parsedEvt = JSON.parse(jsonStr) as {type?: string; text?: string; message?: string};
-            } catch {
-              continue;
-            }
-            if (parsedEvt.type === 'delta' && parsedEvt.text) {
-              fullReply += parsedEvt.text;
-              setStreamingText(fullReply);
-
-              // Flip right panel indicator immediately when HTML block starts streaming
-              const liveParsed = parseAssistantHtmlArtifact(fullReply, Boolean(activeProject));
-              if (liveParsed.hasHtmlBlock) {
-                setBuildStatus(liveParsed.mode === 'improve' && activeProject ? 'improving' : 'creating');
-                if (liveParsed.html.length > 120) {
-                  setStreamingHtmlPreview(liveParsed.html);
-                }
-                if (layoutMode === 'chat') setLayoutMode('split');
+            for (const line of lines) {
+              if (!line.startsWith('data:')) continue;
+              const jsonStr = line.slice(5).trim();
+              if (!jsonStr) continue;
+              let parsedEvt: {type?: string; text?: string; message?: string};
+              try {
+                parsedEvt = JSON.parse(jsonStr) as {type?: string; text?: string; message?: string};
+              } catch {
+                continue;
               }
-            } else if (parsedEvt.type === 'error') {
-              throw new Error(parsedEvt.message || 'Error en la respuesta de IA.');
+              if (parsedEvt.type === 'delta' && parsedEvt.text) {
+                fullReply += parsedEvt.text;
+                setStreamingText(fullReply);
+
+                // Flip right panel indicator immediately when HTML block starts streaming
+                const liveParsed = parseAssistantHtmlArtifact(fullReply, Boolean(activeProject));
+                if (liveParsed.hasHtmlBlock) {
+                  setBuildStatus(liveParsed.mode === 'improve' && activeProject ? 'improving' : 'creating');
+                  if (liveParsed.html.length > 120) {
+                    setStreamingHtmlPreview(liveParsed.html);
+                  }
+                  if (layoutMode === 'chat') setLayoutMode('split');
+                }
+              } else if (parsedEvt.type === 'error') {
+                throw new Error(parsedEvt.message || 'Error en la respuesta de IA.');
+              }
             }
           }
+        } else {
+          const errData = (await resp.json().catch(() => ({}))) as {error?: string};
+          if (resp.status >= 400 && resp.status < 500) {
+            throw new Error(errData.error || 'No se pudo conectar con el asistente.');
+          }
+        }
+
+        // Automatic fallback to non-streaming JSON for Android WebViews / buffered proxies
+        if (!fullReply.trim() && !controller.signal.aborted) {
+          const fbResp = await fetch('/api/chat-json', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            signal: controller.signal,
+            body: JSON.stringify(requestPayload),
+          });
+          const fbData = (await fbResp.json().catch(() => ({}))) as {text?: string; error?: string};
+          if (!fbResp.ok || !fbData.text) {
+            throw new Error(fbData.error || 'El servidor no devolvió respuesta. Inténtalo de nuevo.');
+          }
+          fullReply = fbData.text;
+          setStreamingText(fullReply);
         }
 
         // Persist finished assistant response + any generated/improved app version
