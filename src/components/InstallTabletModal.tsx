@@ -19,7 +19,14 @@ import {
   UploadCloud,
   X,
 } from 'lucide-react';
-import {apiUrl, loadStoredApiBase, saveStoredApiBase} from '../lib/apiClient';
+import {
+  apiUrl,
+  isRunningInNativeApk,
+  loadStoredApiBase,
+  normalizeApiBase,
+  saveStoredApiBase,
+  testApiConnection,
+} from '../lib/apiClient';
 import {ASSETS} from '../lib/assets';
 
 interface InstallTabletModalProps {
@@ -130,6 +137,9 @@ export const InstallTabletModal: React.FC<InstallTabletModalProps> = ({
   );
   const [apiBaseInput, setApiBaseInput] = useState(() => loadStoredApiBase());
   const [apiSaved, setApiSaved] = useState(false);
+  const [apiTesting, setApiTesting] = useState(false);
+  const [apiCheckResult, setApiCheckResult] = useState<{ok: boolean; message: string} | null>(null);
+  const inNativeApk = isRunningInNativeApk();
 
   if (!isOpen) return null;
 
@@ -309,12 +319,18 @@ export const InstallTabletModal: React.FC<InstallTabletModalProps> = ({
               </div>
 
               {/* Server URL setting for the standalone bundled Android APK */}
-              <div className="rounded-2xl border border-[var(--glass-hairline)] bg-[var(--glass-bg-subtle)] p-4">
+              <div
+                className={`rounded-2xl border p-4 ${
+                  inNativeApk && !apiBaseInput.trim()
+                    ? 'border-blue-400/50 bg-blue-600/12'
+                    : 'border-[var(--glass-hairline)] bg-[var(--glass-bg-subtle)]'
+                }`}
+              >
                 <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">
-                  Servidor de IA para el APK (opcional)
+                  Servidor de IA para el APK {inNativeApk ? '(requerido para chat y voz)' : '(opcional)'}
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                  El APK abre <strong>integrado localmente</strong> (sin “Página no disponible”). Para usar la IA y la voz neuronal dentro del APK, pega tu enlace publicado de <strong>Publicar</strong> y guarda.
+                  El APK abre <strong>integrado localmente</strong> (sin “Página no disponible”). Para que el chat y la voz neuronal respondan dentro del APK, pulsa <strong>Publicar</strong> en AI Studio, pega aquí ese enlace activo, guarda y pulsa <strong>Probar</strong>.
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-2">
                   <input
@@ -323,14 +339,32 @@ export const InstallTabletModal: React.FC<InstallTabletModalProps> = ({
                     onChange={(e) => {
                       setApiBaseInput(e.target.value);
                       setApiSaved(false);
+                      setApiCheckResult(null);
                     }}
                     placeholder="https://tu-app-publicada.run.app"
                     className="h-10 min-w-[200px] flex-1 rounded-xl border border-[var(--glass-hairline)] bg-slate-950/50 px-3 text-xs text-[var(--text-primary)] outline-none focus:border-blue-500"
                   />
                   <button
                     type="button"
+                    disabled={apiTesting}
+                    onClick={async () => {
+                      setApiTesting(true);
+                      setApiCheckResult(null);
+                      const cleaned = normalizeApiBase(apiBaseInput);
+                      setApiBaseInput(cleaned);
+                      const result = await testApiConnection(cleaned);
+                      setApiCheckResult({ok: result.ok, message: result.message});
+                      setApiTesting(false);
+                    }}
+                    className="h-10 rounded-xl bg-white/15 px-3.5 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-white/25 disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {apiTesting ? 'Probando…' : 'Probar'}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
-                      saveStoredApiBase(apiBaseInput);
+                      const cleaned = saveStoredApiBase(apiBaseInput);
+                      setApiBaseInput(cleaned);
                       setApiSaved(true);
                       setTimeout(() => setApiSaved(false), 2500);
                     }}
@@ -339,6 +373,15 @@ export const InstallTabletModal: React.FC<InstallTabletModalProps> = ({
                     {apiSaved ? 'Guardado' : 'Guardar URL'}
                   </button>
                 </div>
+                {apiCheckResult && (
+                  <p
+                    className={`mt-2 text-xs leading-relaxed ${
+                      apiCheckResult.ok ? 'text-emerald-300' : 'text-rose-300'
+                    }`}
+                  >
+                    {apiCheckResult.message}
+                  </p>
+                )}
               </div>
 
               {/* Option 1: Instant App / PWA Installation */}

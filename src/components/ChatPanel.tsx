@@ -38,6 +38,7 @@ interface ChatPanelProps {
   onToggleAutoSpeak: () => void;
   onSpeakMessage: (text: string) => void;
   onOpenProjectFromMessage: (projectId: string) => void;
+  onOpenServerConfig?: () => void;
 }
 
 const QUICK_STARTERS = [
@@ -86,6 +87,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onToggleAutoSpeak,
   onSpeakMessage,
   onOpenProjectFromMessage,
+  onOpenServerConfig,
 }) => {
   const [input, setInput] = useState('');
   const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
@@ -365,6 +367,17 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         >
                           <Play className="h-3.5 w-3.5 fill-current" />
                           Probar en panel derecho
+                        </button>
+                      </div>
+                    )}
+                    {!isUser && msg.isError && onOpenServerConfig && /servidor|url|publicar|apk|404|conectar/i.test(msg.content) && (
+                      <div className="mt-3 border-t border-rose-500/25 pt-2.5">
+                        <button
+                          type="button"
+                          onClick={onOpenServerConfig}
+                          className="flex h-9 items-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-semibold text-white transition hover:bg-blue-500"
+                        >
+                          Configurar servidor IA
                         </button>
                       </div>
                     )}

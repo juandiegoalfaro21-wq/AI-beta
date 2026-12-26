@@ -42,6 +42,7 @@ const ALLOWED_APK_ORIGINS = new Set([
   'https://localhost',
   'http://localhost',
   'capacitor://localhost',
+  'ionic://localhost',
 ]);
 
 // Security headers & Capacitor Android APK CORS support for /api/*
@@ -54,6 +55,7 @@ app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-GitHub-Token');
+    res.setHeader('Access-Control-Max-Age', '86400');
     if (req.method === 'OPTIONS') {
       res.status(204).end();
       return;
@@ -326,7 +328,12 @@ app.post('/api/chat-json', async (req: Request, res: Response) => {
       input: interactionInput as never,
       store: false,
     });
-    res.json({text: interaction.output_text || ''});
+    const replyText = (interaction.output_text || '').trim();
+    if (!replyText) {
+      res.status(502).json({error: 'El motor de IA devolvió una respuesta vacía. Intenta reformular tu mensaje.'});
+      return;
+    }
+    res.json({text: replyText});
   } catch (err) {
     const details = getApiErrorDetails(err);
     console.error('[AuraMind /api/chat-json error]', details.message);

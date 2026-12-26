@@ -23,7 +23,7 @@ import {
   parseAssistantHtmlArtifact,
   STARTER_PROJECT,
 } from './lib/appParser';
-import {apiUrl} from './lib/apiClient';
+import {apiUrl, isApiBaseConfigured, isRunningInNativeApk} from './lib/apiClient';
 import {ASSETS} from './lib/assets';
 import {
   loadActiveIds,
@@ -276,6 +276,13 @@ export default function App() {
       };
 
       try {
+        // Guard inside standalone Android APK: if no published HTTPS backend URL is saved yet, explain clearly instead of hitting https://localhost/api/chat
+        if (isRunningInNativeApk() && !isApiBaseConfigured()) {
+          throw new Error(
+            'El APK todavía no tiene conectada la URL del servidor de IA. Toca "Configurar servidor IA", pega el enlace activo que obtienes al pulsar Publicar y guarda para activar el chat y la voz.'
+          );
+        }
+
         const resp = await fetch(apiUrl('/api/chat'), {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
@@ -283,7 +290,9 @@ export default function App() {
           body: JSON.stringify(requestPayload),
         });
 
-        if (resp.ok && resp.body) {
+        const sseContentType = (resp.headers.get('content-type') || '').toLowerCase();
+
+        if (resp.ok && resp.body && sseContentType.includes('text/event-stream')) {
           const reader = resp.body.getReader();
           const decoder = new TextDecoder();
           let buffer = '';
@@ -323,14 +332,20 @@ export default function App() {
               }
             }
           }
-        } else {
-          const errData = (await resp.json().catch(() => ({}))) as {error?: string};
-          if (resp.status >= 400 && resp.status < 500) {
-            throw new Error(errData.error || 'No se pudo conectar con el asistente.');
+        } else if (!resp.ok) {
+          if (sseContentType.includes('application/json')) {
+            const errData = (await resp.json().catch(() => ({}))) as {error?: string};
+            if (resp.status >= 400 && resp.status < 500) {
+              throw new Error(errData.error || 'No se pudo conectar con el asistente.');
+            }
+          } else if (resp.status === 404) {
+            throw new Error(
+              'El servidor de IA respondió HTTP 404. Pulsa "Publicar" en AI Studio y conecta esa URL activa en "Configurar servidor IA".'
+            );
           }
         }
 
-        // Automatic fallback to non-streaming JSON for Android WebViews / buffered proxies
+        // Automatic fallback to non-streaming JSON for Android WebViews / proxies that buffer SSE
         if (!fullReply.trim() && !controller.signal.aborted) {
           const fbResp = await fetch(apiUrl('/api/chat-json'), {
             method: 'POST',
@@ -338,9 +353,17 @@ export default function App() {
             signal: controller.signal,
             body: JSON.stringify(requestPayload),
           });
+          const fbType = (fbResp.headers.get('content-type') || '').toLowerCase();
+          if (!fbType.includes('application/json')) {
+            throw new Error(
+              isRunningInNativeApk()
+                ? 'La URL configurada devolvió una página web en vez del servidor de IA. Abre "Configurar servidor IA", pega tu URL publicada activa y pulsa Probar conexión.'
+                : 'El servidor no respondió en formato JSON válido. Verifica que la app esté publicada y recarga la página.'
+            );
+          }
           const fbData = (await fbResp.json().catch(() => ({}))) as {text?: string; error?: string};
-          if (!fbResp.ok || !fbData.text) {
-            throw new Error(fbData.error || 'El servidor no devolvió respuesta. Inténtalo de nuevo.');
+          if (!fbResp.ok || !fbData.text?.trim()) {
+            throw new Error(fbData.error || 'El motor de IA devolvió una respuesta vacía. Inténtalo de nuevo.');
           }
           fullReply = fbData.text;
           setStreamingText(fullReply);
@@ -445,7 +468,11 @@ export default function App() {
         setBuildStatus('idle');
         setStreamingHtmlPreview('');
         if ((err as Error)?.name !== 'AbortError') {
-          const errMsg = (err as Error)?.message || 'No se pudo completar la respuesta.';
+          const rawErr = (err as Error)?.message || '';
+          const errMsg =
+            rawErr === 'Failed to fetch' || rawErr.includes('NetworkError') || rawErr.includes('Load failed')
+              ? 'No se pudo conectar con el servidor de IA. Revisa tu conexión o toca "Configurar servidor IA" para verificar la URL publicada.'
+              : rawErr || 'No se pudo completar la respuesta.';
           setThreads((prev) =>
             prev.map((t) =>
               t.id === activeThread.id
@@ -709,6 +736,7 @@ export default function App() {
                 setRightTab('preview');
                 if (layoutMode === 'chat') setLayoutMode('split');
               }}
+              onOpenServerConfig={() => setInstallModalOpen(true)}
             />
           </div>
         )}
