@@ -641,11 +641,11 @@ export default function App() {
             <button
               type="button"
               onClick={() => setInstallModalOpen(true)}
-              className="flex h-10 items-center gap-1.5 rounded-xl bg-white/12 px-3 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-white/22 whitespace-nowrap shrink-0"
-              title="Instalar en tablet Lenovo o generar APK"
+              className="flex h-10 items-center gap-1.5 rounded-xl bg-white/15 px-3 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-white/25 whitespace-nowrap shrink-0"
+              title="Descargar APK, instalar o subir a GitHub"
             >
               <Download className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Instalar / APK</span>
+              <span>APK / GitHub</span>
             </button>
           )}
           <button
